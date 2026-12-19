@@ -59,6 +59,6 @@ STRATA_CONTROL_DIR=/home/inference/.local/opt/strata/control
 STRATA_MODELS_DIR=/srv/nvme/strata
 ```
 
-Run `sudo rc-service stratax start`. For boot startup, also run `sudo rc-update add stratax default`. The supervisor waits five seconds before restarting a failed service and limits retries to four per two minutes. An optional `stratax_memory_max` in bytes limits the **entire** service on cgroup v2 for a UI-only test. Remove it before starting inference. The service supervises the pair so losing either process restarts both.
+Run `sudo rc-service stratax start`. For boot startup, also run `sudo rc-update add stratax default`. Caddy allows open browser connections five seconds to drain during shutdown. The supervisor waits five seconds before restarting a failed service and limits retries to four per two minutes. An optional `stratax_memory_max` in bytes limits the **entire** service on cgroup v2 for a UI-only test. Remove it before starting inference. The service supervises the pair so losing either process restarts both.
 
 Run `node ~/.local/opt/stratax/current/stratax/check.mjs` as the service user. It checks the certificate, login, browser token, origin, Control and monitor without loading a model. After updating, switch the `current` symlink to the new release, refresh the init script if changed, restart when idle and repeat the check. For rollback point `current` at the previous release and restart. Back up profiles before upgrading Control or changing models.

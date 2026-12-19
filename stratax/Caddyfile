@@ -1,5 +1,7 @@
 {
 	admin off
+	# A browser can keep its event stream open through a service restart.
+	grace_period 5s
 	persist_config off
 	auto_https off
 }
