@@ -28,6 +28,14 @@ test('The LAN endpoint remembers a successful bind and refuses a busy or invalid
     process.env.STRATA_HOME = process.cwd() + '/test-home';
     process.env.STRATA_MODELS_DIR = process.env.STRATA_HOME + '/models';
     const serving = await import('./server/serving.mjs');
+    const store = await import('./server/store.mjs');
+    delete process.env.STRATA_SHARE_PORT;
+    serving.init(null, {port: 18791});
+    assert.equal(serving.sharePort(), 8792);
+    store.update({serving: {shareOnStart: true}});
+    assert.equal(serving.sharePort(), 18792);
+    serving.rememberSharing(false);
+    assert.equal(serving.sharePort(), 18792);
     const host = '127.0.0.1';
     const blocker = createServer().listen(0, host);
     await once(blocker, 'listening');

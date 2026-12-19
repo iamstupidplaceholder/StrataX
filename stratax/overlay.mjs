@@ -24,7 +24,8 @@ edit('src/components/NativeModels.tsx', [
 // The LAN port is independent of the UI, the per-model ports and the tunnel.
 // Persist only a successful bind. Never silently move a saved endpoint to another port.
 edit('server/serving.mjs', [
-    ['export function rememberSharing(on)', `export const sharePort = () => getStore().serving?.sharePort ?? Number(process.env.STRATA_SHARE_PORT ?? 8792);
+    ['export function rememberSharing(on)', `// An enabled pre-StrataX listener used the next port after the private host.
+export const sharePort = () => getStore().serving?.sharePort ?? Number(process.env.STRATA_SHARE_PORT ?? (sharingWasOn() ? port + 1 : 8792));
 export function rememberSharing(on, requestedPort)`],
     ['shareOnStart: on === true', 'shareOnStart: on === true, sharePort: on ? requestedPort ?? sharePort() : sharePort()'],
     ['    sharing,\n', '    sharing: { port: sharePort(), ...sharing },\n'],
