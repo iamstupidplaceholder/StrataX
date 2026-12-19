@@ -1,0 +1,79 @@
+// Run in the disposable host directory after the overlay, without any real profiles.
+import './tests/helpers/isolate-profile.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { finishJob, nativeFixture } from './tests/helpers/native-fixture.mjs';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:net';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { runtimeContext, withContext } from './server/stratax-context.mjs';
+import { createLocalShare } from './server/local-share.mjs';
+
+test('Changing context preserves the prepared model and leaves the input profile intact', () => {
+    const args = ['--native-dense-gguf', 'trunk.gguf', '--pack', 'pack', '--max-context', '65536'];
+    const config = { custom: true, args, vision: {gpu: true} };
+    assert.ok(runtimeContext(config));
+    assert.equal(withContext(config), config);
+    const changed = withContext(config, 81920);
+    assert.deepEqual(changed.args, [...args.slice(0, -1), '81920']);
+    assert.equal(changed.ui_context_chosen, true);
+    assert.equal(config.args.at(-1), '65536');
+    assert.equal(changed.vision, config.vision);
+    for (const n of [0, 1023, 1040.5, '81920', 2097153]) assert.throws(() => withContext(config, n));
+    for (const patch of [{custom:false}, {args:[]}, {args:args.concat(args)}, {user_args:['--max-context', '65536']}])
+        assert.equal(runtimeContext({...config, ...patch}), false);
+});
+
+test('The LAN endpoint remembers a successful bind and refuses a busy or invalid port', async t => {
+    process.env.STRATA_HOME = process.cwd() + '/test-home';
+    process.env.STRATA_MODELS_DIR = process.env.STRATA_HOME + '/models';
+    const serving = await import('./server/serving.mjs');
+    const host = '127.0.0.1';
+    const blocker = createServer().listen(0, host);
+    await once(blocker, 'listening');
+    const port = blocker.address().port;
+    t.after(() => blocker.close());
+    const share = createLocalShare({host, hasKey: () => true, changed: () => serving.setSharing(share.state()),
+        handle: (_req, res) => res.end('models')});
+    t.after(() => share.stop());
+    for (const n of [0, 1023, '8792', 65536, 5000.5, port]) await assert.rejects(share.start(n));
+    assert.equal(share.state().active, false);
+    await new Promise(resolve => blocker.close(resolve));
+    await share.start(port);
+    serving.rememberSharing(true, port);
+    assert.equal(serving.state().sharing.port, port);
+    assert.equal(serving.sharingWasOn(), true);
+    await assert.rejects(share.start(port - 1));
+    assert.equal(await (await fetch(share.state().url + '/models')).text(), 'models');
+    assert.equal((await fetch('http://' + host + ':' + port + '/api/health')).status, 404);
+    await share.stop();
+    serving.rememberSharing(false);
+    assert.equal(serving.sharingWasOn(), false);
+    assert.equal(serving.state().sharing.port, port);
+});
+
+test('Native Control saves context only after readiness and refuses app replacement', async t => {
+    const f = nativeFixture();
+    t.after(() => f.cleanup());
+    const path = f.repo + '/strata-iq2_xs.json';
+    const read = () => JSON.parse(readFileSync(path, 'utf8'));
+    const args = ['--native-dense-gguf', f.repo + '/trunk.gguf', '--pack', 'pack', '--max-context', '32768'];
+    writeFileSync(args[1], 'fixture');
+    writeFileSync(path, JSON.stringify({ ...read(), custom: true, args, args_written: args }));
+    const state = await f.control.refresh(true);
+    assert.equal(state.installed.models[0].runtimeContext, true);
+    assert.throws(() => f.control.operation('update-strata'), /stratax\/update/);
+    f.setHealthWait(true);
+    const job = f.control.operation('load', { model: 'iq2_xs', contextChosen: true, strataxContext: 81920 });
+    try {
+        for (let n = 0; n < 200 && !f.hasPendingHealth(); ++n) await new Promise(resolve => setTimeout(resolve, 10));
+        assert.ok(f.hasPendingHealth(), f.control.state().jobs.find(j => j.id === job.id)?.error);
+        assert.deepEqual(read().args, args);
+    } finally { f.releaseHealth(); }
+    const result = await finishJob(f.control, job.id);
+    assert.equal(result.state, 'done', result.error);
+    const saved = read();
+    assert.equal(saved.args[saved.args.indexOf('--max-context') + 1], '81920');
+    assert.equal(saved.ui_context_chosen, true);
+    assert.equal(f.control.state().instances[0].context, 81920);
+});

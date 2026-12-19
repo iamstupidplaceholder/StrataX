@@ -4,6 +4,12 @@ The `stratax` branch adds this folder to Strata. The web application is the upst
 
 This is single-user access to a private machine. The panel can manage files and processes as the service user. Restrict its port to your trusted network. The browser password is independent of model API keys. For external clients use Strata's separate sharing listener and set its API key. A separately launched `strata serve` process owns its own model, queue and metrics. Stop it before loading a model on the same GPU in the app.
 
+## Context and remote clients
+
+In Models, open Conversation context → Custom. Enter a token count or a multiple of 1024 such as `80K` (81920), or move the slider in 1K steps. Apply changes the selection. Load starts the model with the selected context. For a prepared custom GGUF with a dense file, expert pack and one generated `--max-context` argument, a context-only change can use the existing files directly. The profile is saved once the model is ready. Other formats and changes that require setup still use the standard preparation checks.
+
+To connect an agent, open Settings → General → Local network → Serving, or go straight to `#/serving`. Set an API key, then choose Share on local network, enter a free TCP port (default 8792) and start sharing. Configure the client with the key and a base URL such as `http://inference.lan:8792/v1`. Only use this HTTP listener on a trusted network. Sharing binds all IPv4 interfaces. Stop sharing to change ports. The service remembers the port after a successful bind and resumes sharing at startup if left enabled. The panel and the private model listeners have separate ports.
+
 ## Build and update
 
 Use Node 24.12 or later and npm. After cloning the fork, switch to the `stratax` branch. Run from the repository root.
@@ -15,7 +21,7 @@ Use Node 24.12 or later and npm. After cloning the fork, switch to the `stratax`
 
 For an existing OpenRC installation on the default ports, run `./stratax/update && ./stratax/deploy user@host` instead. Deploy runs the build locally and uses SSH. It needs permission to run `sudo -n rc-service stratax restart` on the server. Use it when idle. It checks for loaded models and jobs before switching releases and restores the previous link if verification fails. An init script change requires manual review.
 
-The update command fetches `upstream/main`, checks that fork changes are confined to this folder, and runs Strata's `python3 tools/check` in a temporary worktree before merging a new revision. See the [upstream requirements](../.github/CONTRIBUTING.md). It never pushes or restarts services. The bundle builds the original UI with its lockfile. Control, engine packages and models have their own versions and stay outside releases.
+The update command fetches `upstream/main`, checks that fork changes are confined to this folder, and runs Strata's `python3 tools/check` in a temporary worktree before merging a new revision. See the [upstream requirements](../.github/CONTRIBUTING.md). It never pushes or restarts services. The bundle copies the host into a temporary directory, applies `overlay.mjs`, runs tests and builds with the upstream lockfile. Both update and bundle stop if a patch no longer matches exactly once. Automatic app update checks are off and the host rejects upstream app replacement. Manual engine updates remain available. Control, engine packages and models have their own versions and stay outside releases.
 
 ## Install
 

@@ -24,7 +24,10 @@ fi
 git log --oneline "$base..$target" --max-count=12
 # Until this check passes the working branch and the deployed release stay unchanged.
 scratch=$(mktemp -d)
-trap 'git worktree remove --force "$scratch/tree" && rmdir "$scratch"' EXIT
+trap 'git worktree remove --force "$scratch/tree" && rm -rf -- "$scratch"' EXIT
 git worktree add --detach "$scratch/tree" "$target"
+mkdir "$scratch/probe"
+cp -R "$scratch/tree"/app/host/{src,server} "$scratch/probe/"
+node stratax/overlay.mjs "$scratch/probe"
 (cd "$scratch/tree" && python3 tools/check)
 git merge --no-edit -m "Merge upstream/main into stratax" "$target"

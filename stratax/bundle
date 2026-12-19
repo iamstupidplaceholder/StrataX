@@ -2,5 +2,14 @@
 # Produce a small Linux server bundle. Install Control and Node separately.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-(cd app/host && npm ci --no-fund --no-audit && npm run build) >&2
-tar -czf - app/host/{package.json,dist,server} stratax/{Caddyfile,configure,serve,openrc,check.mjs}
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+mkdir -p "$work/app/host"
+cp -R app/host/{src,public,server,package.json,package-lock.json,index.html,tsconfig.json,vite.config.ts} "$work/app/host/"
+node stratax/overlay.mjs "$work/app/host"
+cp stratax/overlay.test.mjs "$work/app/host/"
+mkdir -p "$work/app/host/tests/helpers"
+cp app/host/tests/helpers/{isolate-profile,native-fixture}.mjs "$work/app/host/tests/helpers/"
+(cd "$work/app/host" && node --check server/index.mjs && node --check server/native-control.mjs && TMPDIR="$work" node --test overlay.test.mjs) >&2
+(cd "$work/app/host" && npm ci --no-fund --no-audit && npm run typecheck && npm run build) >&2
+tar -czf - stratax/{Caddyfile,configure,serve,openrc,check.mjs} -C "$work" app/host/{package.json,server,dist}
