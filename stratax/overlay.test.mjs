@@ -85,3 +85,42 @@ test('Native Control saves context only after readiness and refuses app replacem
     assert.equal(saved.ui_context_chosen, true);
     assert.equal(f.control.state().instances[0].context, 81920);
 });
+
+test('Qwen4 advertises only the supported efforts, including alias rows and default props', async () => {
+    const { nativeModelEntries } = await import('./server/native-models.mjs');
+    const { modelProps } = await import('./server/stratax-discovery.mjs');
+    const rows = nativeModelEntries([
+        { id: 'a', status: 'ready', apiModelId: 'other' },
+        { id: 'b', status: 'ready', model: 'qwen4-35b-a3b-custom', apiModelId: 'demo', aliases: ['alias'],
+            context: 65536, vision: true, metrics: {engine: {max_context: 81920}} },
+        { id: 'c', status: 'starting', apiModelId: 'loading' },
+    ]);
+    assert.equal(rows.length, 3);
+    assert.equal(rows[0].chat_template_caps, undefined);
+    for (const row of rows.slice(1)) assert.deepEqual(row.reasoning_effort_levels, ['none', 'low', 'high', 'xhigh']);
+    assert.deepEqual(modelProps(rows, 'b'), {
+        model_alias: 'demo', default_generation_settings: {n_ctx: 81920}, modalities: {vision: true},
+        chat_template_caps: {reasoning_effort_levels: ['low','high','xhigh'], can_disable_thinking: true},
+    });
+    assert.equal(modelProps([], 'b'), null);
+});
+
+test('The HTTP proxy socket answers inference requests only and stops with sharing', async t => {
+    const { request } = await import('node:http');
+    const socketPath = process.cwd() + '/test.sock';
+    const share = createLocalShare({hasKey: () => false, handle: (_req, res, path) => res.end(path)});
+    t.after(async () => { await share.stop(); delete process.env.STRATAX_HTTP_SOCKET; });
+    delete process.env.STRATAX_HTTP_SOCKET;
+    await assert.rejects(share.start(80));
+    process.env.STRATAX_HTTP_SOCKET = socketPath;
+    const get = (path, method = 'GET') => new Promise((resolve, reject) => {
+        request({socketPath, path, method, agent:false}, res => { res.resume(); resolve(res.statusCode); })
+            .on('error', reject).end();
+    });
+    assert.equal((await share.start(80)).port, 80);
+    for (const path of ['/v1/models', '/props']) assert.equal(await get(path), 200);
+    for (const path of ['/api/native', '/api/health', '/']) assert.equal(await get(path), 404);
+    assert.equal(await get('/props', 'POST'), 404);
+    await share.stop();
+    await assert.rejects(get('/v1/models'));
+});

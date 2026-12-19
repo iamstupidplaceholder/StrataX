@@ -28,13 +28,16 @@ edit('server/serving.mjs', [
 export const sharePort = () => getStore().serving?.sharePort ?? Number(process.env.STRATA_SHARE_PORT ?? (sharingWasOn() ? port + 1 : 8792));
 export function rememberSharing(on, requestedPort)`],
     ['shareOnStart: on === true', 'shareOnStart: on === true, sharePort: on ? requestedPort ?? sharePort() : sharePort()'],
-    ['    sharing,\n', '    sharing: { port: sharePort(), ...sharing },\n'],
+    ['    sharing,\n', '    sharing: { httpPort: !!process.env.STRATAX_HTTP_SOCKET, port: sharePort(), ...sharing },\n'],
 ]);
 edit('server/local-share.mjs', [
     ['import { listenProblem }', 'import { listenProblem, validModelPort }'],
+    ['const boundPort = listener.address().port;', 'const boundPort = port === 80 ? 80 : listener.address().port;'],
+    ['listener.listen(port,host,resolve)', 'port === 80 ? listener.listen(process.env.STRATAX_HTTP_SOCKET, resolve) : listener.listen(port,host,resolve)'],
+    ["if (!isResponsesPost && !['/v1/models'", "if (!(path === '/props' && method === 'GET') && !isResponsesPost && !['/v1/models'"],
     ['return { active, url: interfaces', 'return { active, port: boundPort, url: interfaces'],
     ['async function start() {', `async function start(requested = port) {
-    if (!validModelPort(requested)) throw new Error('Choose a port from 1024 to 65535.');
+    if (!(requested === 80 && process.env.STRATAX_HTTP_SOCKET) && !validModelPort(requested)) throw new Error('Choose a port from 1024 to 65535.');
     if (active && requested !== port) throw new Error('Stop sharing before changing the port.');`],
     ["if (listener) throw new Error('Sharing is already starting.');", "if (listener) throw new Error('Sharing is already starting.');\n    port = requested;"],
 ]);
@@ -43,7 +46,7 @@ edit('server/index.mjs', [
     ['await localShare.start(); else', 'await localShare.start(body.port ?? serving.sharePort()); else'],
     ['serving.rememberSharing(body.enabled === true)', 'serving.rememberSharing(body.enabled === true, body.port)'],
 ]);
-edit('src/lib/types.ts', [['sharing?: { active: boolean;', 'sharing?: { port: number; active: boolean;']]);
+edit('src/lib/types.ts', [['sharing?: { active: boolean;', 'sharing?: { httpPort?: boolean; port: number; active: boolean;']]);
 edit('src/lib/store.ts', [
     ['setLocalSharing(enabled: boolean)', 'setLocalSharing(enabled: boolean, port?: number)'],
     ["'/api/serving/share', { enabled }", "'/api/serving/share', { enabled, port }"],
@@ -52,18 +55,18 @@ edit('src/lib/store.ts', [
 edit('src/screens/Serving.tsx', [
     ['const [sharingOpen,', "const [portText, setPortText] = useState('');\n    const [sharingOpen,"],
     ['const twoAddresses =', `const port = Number(portText);
-    const validPort = /^\\d+$/.test(portText) && port >= 1024 && port <= 65535;
+    const validPort = /^\\d+$/.test(portText) && ((port === 80 && serving.sharing?.httpPort) || (port >= 1024 && port <= 65535));
     const twoAddresses =`],
     ['setSharingOpen(true);', "setPortText(String(serving.sharing?.port ?? '')); setSharingOpen(true);"],
     ['disabled={pending} onClick={() => void operation(async () => { await setLocalSharing(!serving.sharing?.active);',
      'disabled={pending || (!serving.sharing?.active && !validPort)} onClick={() => void operation(async () => { await setLocalSharing(!serving.sharing?.active, port);'],
     ['{tr(serving.sharing?.active ? shareRows() : null)}', `{serving.sharing?.active ? shareRows() :
         <label className="input-field">
-          <span>API · TCP (1024–65535)</span>
+          <span>API · TCP ({serving.sharing?.httpPort ? '80, ' : ''}1024–65535)</span>
           <input type="text" inputMode="numeric" className="st-input" value={portText}
             disabled={pending} aria-invalid={!validPort} onChange={e => setPortText(e.target.value)} />
           {validPort ? <code style={{ overflowWrap: 'anywhere' }}>{'http://' + location.hostname + ':' + port + '/v1'}</code>
-                     : <small className="inline-error">{tr('Choose a port from 1024 to 65535.')}</small>}
+                     : <small className="inline-error">{tr('Invalid port')}</small>}
         </label>}`],
 ]);
 
@@ -98,4 +101,21 @@ edit('server/native-control.mjs', [
     ['context:entry.context??0,aliases:', 'context:args.strataxContext??entry.context??0,aliases:'],
     ['...savedNow(record(args.model).path,config)', '...withContext(savedNow(record(args.model).path,config),args.strataxContext)'],
     ["import { USER_KEY,", "import { runtimeContext, withContext } from './stratax-context.mjs';\nimport { USER_KEY,"],
+]);
+
+// Both model discovery routes use the live model entries and the usual inference auth.
+copyFileSync(new URL('./discovery.mjs', import.meta.url), join(root, 'server/stratax-discovery.mjs'));
+edit('server/native-models.mjs', [
+    ['const tokens =', "import { thinking } from './stratax-discovery.mjs';\nconst tokens ="],
+    ['id: i.apiModelId,', 'id: i.apiModelId,\n      ...thinking(i),'],
+]);
+edit('server/index.mjs', [
+    ['import { nativeModelEntries }', "import { modelProps } from './stratax-discovery.mjs';\nimport { nativeModelEntries }"],
+    ["if (path.startsWith('/v1/')) {\n      if (storageChanging", "if (path.startsWith('/v1/') || path === '/props') {\n      if (storageChanging"],
+    ['async function routeInference(req, res, path, method, via) {', `async function routeInference(req, res, path, method, via) {
+  if (path === '/props' && method === 'GET') {
+    const state = native.state();
+    const props = modelProps(nativeModelEntries(state.instances), state.defaultId);
+    return props ? json(res, 200, props) : error(res, 503, 'No model loaded');
+  }`],
 ]);

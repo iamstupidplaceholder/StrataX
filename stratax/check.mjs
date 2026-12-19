@@ -13,7 +13,7 @@ assert.ok(Number.isInteger(port) && port > 0 && port <= 65535, 'Invalid StrataX 
 // Browsers omit the default HTTPS port in both Host and Origin.
 const host = port === 443 ? name : name + ':' + port;
 const ca = read('cert.pem');
-const auth = 'strata:' + read('password');
+const auth = existsSync(join(config, 'passwordless-lan')) ? null : 'strata:' + read('password');
 const origin = 'https://' + host;
 
 function call(path, credentials = auth, headers = {}, method = 'GET') {
@@ -33,10 +33,12 @@ function call(path, credentials = auth, headers = {}, method = 'GET') {
     });
 }
 
-for (const path of ['/', '/api/health', '/api/native', '/v1/models']) {
+if (auth) {
+  for (const path of ['/', '/api/health', '/api/native', '/v1/models']) {
     assert.equal((await call(path, null)).status, 401, path);
+  }
+  assert.equal((await call('/', 'strata:wrong')).status, 401);
 }
-assert.equal((await call('/', 'strata:wrong')).status, 401);
 const html = await call('/');
 assert.equal(html.status, 200);
 const token = html.body.match(/<meta name="strata-token" content="([^"]+)"/)?.[1];
@@ -56,4 +58,4 @@ for (const path of ['/api/health', '/api/control/status', '/api/native', '/api/m
         console.log('Installed profiles:', data.installed?.models?.length ?? 0);
     }
 }
-console.log('HTTPS, authentication, browser guard and app APIs passed');
+console.log('HTTPS, panel access, browser guard and app APIs passed');

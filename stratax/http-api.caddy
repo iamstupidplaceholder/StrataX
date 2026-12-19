@@ -1,0 +1,6 @@
+
+http://:80 {
+	import network
+	# Only the inference listener can answer here, even when sharing is stopped.
+	reverse_proxy unix/{$STRATAX_HTTP_SOCKET}
+}

@@ -6,13 +6,21 @@
 	auto_https off
 }
 
-https://{$STRATAX_HOST}:{$STRATAX_PORT} {
-	tls {$STRATAX_CONFIG}/cert.pem {$STRATAX_CONFIG}/key.pem
-	@outside not remote_ip private_ranges
+(network) {
+	@outside not remote_ip {$STRATAX_NETWORKS}
 	respond @outside 403
+}
+
+(password) {
+	import network
 	basic_auth bcrypt {
 		strata {$STRATAX_HASH}
 	}
+}
+
+https://{$STRATAX_HOST}:{$STRATAX_PORT} {
+	tls {$STRATAX_CONFIG}/cert.pem {$STRATAX_CONFIG}/key.pem
+	import {$STRATAX_POLICY}
 	header {
 		Cache-Control "private, no-store"
 		X-Frame-Options DENY

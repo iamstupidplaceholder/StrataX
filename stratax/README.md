@@ -1,6 +1,6 @@
 # StrataX on a headless Linux machine
 
-The `stratax` branch adds this folder to Strata. The web application is the upstream desktop app in `app/host`. Its Node server listens on loopback. Caddy serves the browser over HTTPS with a separate administrator password. The built-in browser token and origin checks still run. The desktop window and native file dialogs are optional. Type a path on the server when prompted.
+The `stratax` branch adds this folder to Strata. The web application is the upstream desktop app in `app/host`. Its Node server listens on loopback. Caddy serves the browser over HTTPS with a separate administrator password by default. The built-in browser token and origin checks still run. The desktop window and native file dialogs are optional. Type a path on the server when prompted.
 
 This is single-user access to a private machine. The panel can manage files and processes as the service user. Restrict its port to your trusted network. The browser password is independent of model API keys. For external clients use Strata's separate sharing listener and set its API key. A separately launched `strata serve` process owns its own model, queue and metrics. Stop it before loading a model on the same GPU in the app.
 
@@ -9,6 +9,8 @@ This is single-user access to a private machine. The panel can manage files and 
 In Models, open Conversation context → Custom. Enter a token count or a multiple of 1024 such as `80K` (81920), or move the slider in 1K steps. Apply changes the selection. Load starts the model with the selected context. For a prepared custom GGUF with a dense file, expert pack and one generated `--max-context` argument, a context-only change can use the existing files directly. The profile is saved once the model is ready. Other formats and changes that require setup still use the standard preparation checks.
 
 To connect an agent, open Settings → General → Local network → Serving, or go straight to `#/serving`. Set an API key, then choose Share on local network, enter a free TCP port (default 8792) and start sharing. Configure the client with the key and a base URL such as `http://inference.lan:8792/v1`. Only use this HTTP listener on a trusted network. Sharing binds all IPv4 interfaces. Stop sharing to change ports. An existing installation with sharing already enabled keeps the original default (the private host port plus one) until a port is chosen. The service remembers the port after a successful bind and resumes sharing at startup if left enabled. The panel and the private model listeners have separate ports.
+
+When a Qwen4 model is loaded, `GET /v1/models` includes the reasoning effort levels for the model and its aliases. `GET /props` exposes the default loaded model’s name, effective context, vision flag and chat template capabilities for client discovery. Clients can request `none`, `low`, `high` or `xhigh`. Both endpoints follow the inference API key policy. With no ready native model, `/props` returns 503. Discovery never starts a model.
 
 ## Build and update
 
@@ -47,6 +49,12 @@ Open `https://inference.lan:8791/#/models`. Verify the self-signed certificate f
 The app keeps state in `~/.local/state/stratax`, including `install/strata-*.json` run profiles and `components/` engine packages. Install models through the app or import copies of compatible local profiles. Check paths to weights and companion files first. The shell's bundled agent and desktop updates require separate components.
 
 To serve HTTPS on the standard port, put `443` in `~/.config/stratax/port` and restart the service. On Linux systems that reserve low ports, grant the private Caddy binary permission to bind them with `sudo setcap cap_net_bind_service=ep "$HOME/.local/opt/stratax/bin/caddy"`. Repeat this after replacing that binary. Open `https://inference.lan/`. Both the launcher and the deployment check read the port file. The model API port stays independent.
+
+## Optional LAN access
+
+To allow passwordless administration, write a single space-separated list of trusted network CIDRs to `~/.config/stratax/passwordless-lan` and restart. Include only private subnets whose devices may manage files and processes as the service user. Loopback is included automatically. Caddy limits both the HTTPS panel and the optional port 80 listener to these source addresses. Keep the existing password file. Removing the network file and restarting restores the login prompt. The panel still requires its configured hostname, HTTPS and the browser token for changes.
+
+For the standard HTTP inference endpoint, create an empty `~/.config/stratax/http-api` file, grant Caddy permission to bind low ports as above, and restart. In Serving, stop any previous share, choose port 80 and start sharing. Use `http://inference.lan/v1`. Only the inference listener receives these requests through a private Unix socket. Stopping sharing disconnects the socket. Caddy keeps port 80 reserved until the marker is removed and the service is restarted. Other selectable ports are direct Strata listeners outside Caddy’s subnet filter.
 
 ## OpenRC
 

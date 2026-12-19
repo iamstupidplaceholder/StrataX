@@ -28,21 +28,39 @@ mkdir -p "$STRATA_HOME" "$STRATA_COMPONENTS_DIR" "$STRATA_INSTALL_DIR" "$STRATA_
 export STRATA_ALLOWED_HOSTS="$host" STRATA_BIND=127.0.0.1 STRATA_PACKAGED=1 STRATA_REAL_ENGINE=1
 STRATA_APP_VERSION=$(node -p 'require("./package.json").version')
 export STRATA_APP_VERSION
-password=$STRATAX_CONFIG/password
-[[ -s $password && $(head -n1 "$password" | wc -c) -ge 17 ]]
-hash=$(caddy hash-password --algorithm bcrypt --bcrypt-cost 10 < "$password")
-[[ $hash == '$2'* ]]
+export STRATAX_POLICY=password STRATAX_NETWORKS=private_ranges
+hash=''
+if [[ -f "$STRATAX_CONFIG/passwordless-lan" ]]; then
+    networks=$(<"$STRATAX_CONFIG/passwordless-lan")
+    [[ $networks =~ ^[0-9a-fA-F:./]+(\ [0-9a-fA-F:./]+)*$ ]] || exit 1
+    export STRATAX_POLICY=network STRATAX_NETWORKS="127.0.0.1 ::1 $networks"
+else
+    password=$STRATAX_CONFIG/password
+    [[ -s $password && $(head -n1 "$password" | wc -c) -ge 17 ]]
+    hash=$(caddy hash-password --algorithm bcrypt --bcrypt-cost 10 < "$password")
+    [[ $hash == '$2'* ]]
+fi
+# A private socket keeps the Node host unprivileged and avoids a second LAN port.
+unset STRATAX_HTTP_SOCKET
+runtime=$(mktemp -d)
 pids=()
 stop() {
     trap - EXIT INT TERM
     for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
     wait || true
+    rm -f -- "$runtime/Caddyfile" "$runtime/api.sock"
+    rmdir "$runtime"
 }
 trap stop EXIT
 trap 'exit 0' INT TERM
 unset STRATA_API_KEY STRATA_SHUTDOWN_TOKEN STRATA_INTERNAL_SECRET
+cp "$here/Caddyfile" "$runtime/Caddyfile"
+if [[ -f "$STRATAX_CONFIG/http-api" ]]; then
+    export STRATAX_HTTP_SOCKET="$runtime/api.sock"
+    cat "$here/http-api.caddy" >> "$runtime/Caddyfile"
+fi
 node server/index.mjs --dist dist &
 pids+=("$!")
-STRATAX_HASH="$hash" STRATAX_HOST="$host" caddy run --config "$here/Caddyfile" --adapter caddyfile &
+STRATAX_HASH="$hash" STRATAX_HOST="$host" caddy run --config "$runtime/Caddyfile" --adapter caddyfile &
 pids+=("$!")
 wait -n

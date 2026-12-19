@@ -12,4 +12,4 @@ mkdir -p "$work/app/host/tests/helpers"
 cp app/host/tests/helpers/{isolate-profile,native-fixture}.mjs "$work/app/host/tests/helpers/"
 (cd "$work/app/host" && node --check server/index.mjs && node --check server/native-control.mjs && TMPDIR="$work" node --test overlay.test.mjs) >&2
 (cd "$work/app/host" && npm ci --no-fund --no-audit && npm run typecheck && npm run build) >&2
-tar -czf - stratax/{Caddyfile,configure,serve,openrc,check.mjs} -C "$work" app/host/{package.json,server,dist}
+tar -czf - stratax/{Caddyfile,http-api.caddy,configure,serve,openrc,check.mjs} -C "$work" app/host/{package.json,server,dist}
