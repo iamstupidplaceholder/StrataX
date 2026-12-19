@@ -103,19 +103,34 @@ edit('server/native-control.mjs', [
     ["import { USER_KEY,", "import { runtimeContext, withContext } from './stratax-context.mjs';\nimport { USER_KEY,"],
 ]);
 
-// Both model discovery routes use the live model entries and the usual inference auth.
+// Preserve the native gateway's key, origin, pause and tool checks.
+copyFileSync(new URL('./on-demand.mjs', import.meta.url), join(root, 'server/stratax-on-demand.mjs'));
 copyFileSync(new URL('./discovery.mjs', import.meta.url), join(root, 'server/stratax-discovery.mjs'));
 edit('server/native-models.mjs', [
     ['const tokens =', "import { thinking } from './stratax-discovery.mjs';\nconst tokens ="],
     ['id: i.apiModelId,', 'id: i.apiModelId,\n      ...thinking(i),'],
 ]);
 edit('server/index.mjs', [
-    ['import { nativeModelEntries }', "import { modelProps } from './stratax-discovery.mjs';\nimport { nativeModelEntries }"],
+    ["import { nativeModelEntries } from './native-models.mjs';", "import { catalog, onDemand } from './stratax-on-demand.mjs';"],
     ["if (path.startsWith('/v1/')) {\n      if (storageChanging", "if (path.startsWith('/v1/') || path === '/props') {\n      if (storageChanging"],
-    ['async function routeInference(req, res, path, method, via) {', `async function routeInference(req, res, path, method, via) {
-  if (path === '/props' && method === 'GET') {
-    const state = native.state();
-    const props = modelProps(nativeModelEntries(state.instances), state.defaultId);
-    return props ? json(res, 200, props) : error(res, 503, 'No model loaded');
-  }`],
+    ['async function routeInference(req, res, path, method, via) {\n  if(native.state().instances.length){', `const profileLoader = onDemand(native, serving);
+async function routeInference(req, res, path, method, via) {
+  const snapshot = native.state();
+  const state = snapshot.instances.length ? snapshot : await native.refresh();
+  const discovery = method === 'GET' && (path === '/v1/models' || path === '/props');
+  const models = discovery ? catalog(state, native.autoLoad().lastLoaded?.model) : null;
+  if (discovery && path === '/props')
+    return models.props ? json(res,200,models.props) : error(res,503,'No ready model profile');
+  if (state.instances.length || (state.available && state.installed?.models?.some(m => m.ready))) {`],
+    ['data:nativeModelEntries(native.state().instances)', 'data:models.rows'],
+    ['return nativeGateway({req,res,path,body:await readBody(req,12*1024*1024),control:native,', `
+      const body = await readBody(req,12*1024*1024);
+      if (res.destroyed) return;
+      try { await profileLoader.prepare(body, path); }
+      catch (err) {
+        if (!err.status) throw err;
+        return error(res,err.status,err.message);
+      }
+      if (res.destroyed) return;
+      return nativeGateway({req,res,path,body,control:native,`],
 ]);

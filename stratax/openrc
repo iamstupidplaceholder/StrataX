@@ -21,6 +21,12 @@ depend() {
 
 # Optional cap for testing the UI alongside an independently running engine.
 start_pre() {
+    # A supervisor started under umask 077 can leave its cgroup root-only.
+    # The engine reads memory.max and memory.current even without a configured limit.
+    group_dir="/sys/fs/cgroup/openrc.$RC_SVCNAME"
+    if [ -f "$group_dir/memory.max" ]; then
+        chgrp "$(id -gn "$stratax_user")" "$group_dir" && chmod g+x "$group_dir" || return 1
+    fi
     if [ -n "${stratax_memory_max:-}" ]; then
         echo "$stratax_memory_max" > "/sys/fs/cgroup/openrc.$RC_SVCNAME/memory.max" || return 1
     fi

@@ -30,7 +30,7 @@ if (!Array.isArray(state.instances) || state.instances.length || state.jobs?.som
     throw Error('Unload the model and finish jobs before deploying');
 JS
 switch_release() {
-    ln -s "$1" ".next-$$" && mv -Tf ".next-$$" current && sudo -n rc-service stratax restart
+    ln -s "$1" ".next-$$" && mv -Tf ".next-$$" current && (umask 022; sudo -n rc-service stratax restart)
 }
 verify() {
     for attempt in {1..12}; do

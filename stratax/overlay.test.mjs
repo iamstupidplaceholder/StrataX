@@ -124,3 +124,65 @@ test('The HTTP proxy socket answers inference requests only and stops with shari
     await share.stop();
     await assert.rejects(get('/v1/models'));
 });
+
+test('Discovery is read-only and concurrent requests share one native load', async t => {
+    const {catalog,onDemand} = await import('./server/stratax-on-demand.mjs');
+    const f = nativeFixture();
+    t.after(() => f.cleanup());
+    const before = await f.control.refresh(true);
+    const {rows,props} = catalog(before,'iq3_s');
+    assert.equal(props.model_alias,'iq3_s');
+    assert.equal(rows.length,2);
+    assert.ok(rows.every(r => !r.loaded && r.context_length === 32768 && r.modalities.includes('image')));
+    assert.equal(f.control.state().jobs.length,0);
+    const load = onDemand(f.control, {state:()=>({stats:{}})});
+    const request = model => load.prepare({model,messages:[{role:'user',content:'hi'}]},'/v1/chat/completions');
+    await assert.rejects(request('iq'), {status:409});
+    await assert.rejects(request('not-a-model'), {status:404});
+    await assert.rejects(load.prepare({model:'iq3_s'},'/v1/chat/completions'), {status:400});
+    assert.equal(f.control.state().jobs.length,0);
+    const first = request('IQ3');
+    const second = load.prepare({model:'iq3_s',input:'hi'},'/v1/responses');
+    await assert.rejects(request('iq2_xs'),{status:409});
+    await Promise.all([first,second]);
+    await request('iq3_s');
+    const after = f.control.state();
+    assert.equal(after.jobs.length,1);
+    assert.equal(after.instances.length,1);
+    const active = catalog(after);
+    assert.equal(active.rows.filter(r=>r.id==='iq3_s').length,1);
+    assert.ok(active.rows[0].loaded);
+    assert.equal(active.props.model_alias,'iq3_s');
+});
+
+test('Do not publish incomplete profiles, interrupt generation or expose a failed job log', async () => {
+    const {catalog,onDemand} = await import('./server/stratax-on-demand.mjs');
+    const model = 'qwen4-35b-a3b-custom';
+    const state = {jobs:[],instances:[],installed:{models:[
+        {model,ready:true,context:131072,images:'yes',configPath:'/secret'},
+        {model:'partial',ready:true,partsMissing:1},
+        {model:'old',ready:true,settings_epoch:{refresh:true}},
+        {model:'missing',ready:false},
+    ]}};
+    const {rows,props} = catalog(state);
+    assert.equal(rows.length,1);
+    assert.equal(JSON.stringify(rows).includes('/secret'),false);
+    assert.deepEqual(rows[0].reasoning_effort_levels,['none','low','high','xhigh']);
+    assert.equal(props.default_generation_settings.n_ctx,131072);
+    assert.equal(props.modalities.vision,true);
+    let count = 0;
+    const native = {state:()=>state,operation:(kind,args)=>{
+        count++;
+        assert.equal(kind,'load');
+        assert.deepEqual(args,{model});
+        return {state:'error',error:'/secret'};
+    }};
+    const stats = {running:1};
+    const load = onDemand(native,{state:()=>({stats})});
+    const request = () => load.prepare({model,port:1234,messages:[{role:'user',content:'hi'}]},'/v1/messages');
+    await assert.rejects(request(),{status:409});
+    assert.equal(count,0);
+    stats.running=0;
+    for (let n=0;n<2;n++) await assert.rejects(request(), e => e.status===503 && !e.message.includes('/secret'));
+    assert.equal(count,2);
+});
