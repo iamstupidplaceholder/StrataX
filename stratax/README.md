@@ -19,7 +19,7 @@ Use Node 24.12 or later and npm. After cloning the fork, switch to the `stratax`
 ./stratax/bundle > /tmp/stratax.tar.gz
 ```
 
-For an existing OpenRC installation on the default ports, run `./stratax/update && ./stratax/deploy user@host` instead. Deploy runs the build locally and uses SSH. It needs permission to run `sudo -n rc-service stratax restart` on the server. Use it when idle. It checks for loaded models and jobs before switching releases and restores the previous link if verification fails. An init script change requires manual review.
+For an existing OpenRC installation with the default private host port, run `./stratax/update && ./stratax/deploy user@host` instead. Deploy runs the build locally and uses SSH. It needs permission to run `sudo -n rc-service stratax restart` on the server. Use it when idle. It checks for loaded models and jobs before switching releases and restores the previous link if verification fails. An init script change requires manual review.
 
 The update command fetches `upstream/main`, checks that fork changes are confined to this folder, and runs Strata's `python3 tools/check` in a temporary worktree before merging a new revision. See the [upstream requirements](../.github/CONTRIBUTING.md). It never pushes or restarts services. The bundle copies the host into a temporary directory, applies `overlay.mjs`, runs tests and builds with the upstream lockfile. Both update and bundle stop if a patch no longer matches exactly once. Automatic app update checks are off and the host rejects upstream app replacement. Manual engine updates remain available. Control, engine packages and models have their own versions and stay outside releases.
 
@@ -46,6 +46,8 @@ Open `https://inference.lan:8791/#/models`. Verify the self-signed certificate f
 
 The app keeps state in `~/.local/state/stratax`, including `install/strata-*.json` run profiles and `components/` engine packages. Install models through the app or import copies of compatible local profiles. Check paths to weights and companion files first. The shell's bundled agent and desktop updates require separate components.
 
+To serve HTTPS on the standard port, put `443` in `~/.config/stratax/port` and restart the service. On Linux systems that reserve low ports, grant the private Caddy binary permission to bind them with `sudo setcap cap_net_bind_service=ep "$HOME/.local/opt/stratax/bin/caddy"`. Repeat this after replacing that binary. Open `https://inference.lan/`. Both the launcher and the deployment check read the port file. The model API port stays independent.
+
 ## OpenRC
 
 Install `stratax/openrc` as `/etc/init.d/stratax` with mode 0755, owned by root. Put these values for your account in the root-owned `/etc/conf.d/stratax`.
@@ -57,6 +59,6 @@ STRATA_CONTROL_DIR=/home/inference/.local/opt/strata/control
 STRATA_MODELS_DIR=/srv/nvme/strata
 ```
 
-Run `sudo rc-service stratax start`. This does not enable boot startup. An optional `stratax_memory_max` in bytes limits the **entire** service on cgroup v2 for a UI-only test. Remove it before starting inference. The service supervises the pair so losing either process restarts both.
+Run `sudo rc-service stratax start`. For boot startup, also run `sudo rc-update add stratax default`. The supervisor waits five seconds before restarting a failed service and limits retries to four per two minutes. An optional `stratax_memory_max` in bytes limits the **entire** service on cgroup v2 for a UI-only test. Remove it before starting inference. The service supervises the pair so losing either process restarts both.
 
 Run `node ~/.local/opt/stratax/current/stratax/check.mjs` as the service user. It checks the certificate, login, browser token, origin, Control and monitor without loading a model. After updating, switch the `current` symlink to the new release, refresh the init script if changed, restart when idle and repeat the check. For rollback point `current` at the previous release and restart. Back up profiles before upgrading Control or changing models.

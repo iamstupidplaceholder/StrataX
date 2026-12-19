@@ -1,6 +1,6 @@
 // Exercise the public HTTPS path without loading a model or writing any settings.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:https';
@@ -8,7 +8,10 @@ import { request } from 'node:https';
 const config = process.env.STRATAX_CONFIG || join(homedir(), '.config/stratax');
 const read = file => readFileSync(join(config, file), 'utf8').trim();
 const name = read('host');
-const host = name + ':' + (process.env.STRATAX_PORT || 8791);
+const port = Number(process.env.STRATAX_PORT || (existsSync(join(config, 'port')) && read('port')) || 8791);
+assert.ok(Number.isInteger(port) && port > 0 && port <= 65535, 'Invalid StrataX port');
+// Browsers omit the default HTTPS port in both Host and Origin.
+const host = port === 443 ? name : name + ':' + port;
 const ca = read('cert.pem');
 const auth = 'strata:' + read('password');
 const origin = 'https://' + host;
@@ -16,7 +19,7 @@ const origin = 'https://' + host;
 function call(path, credentials = auth, headers = {}, method = 'GET') {
     return new Promise((resolve, reject) => {
         const req = request({
-            host: '127.0.0.1', port: Number(process.env.STRATAX_PORT || 8791), path, method,
+            host: '127.0.0.1', port, path, method,
             servername: name, ca, auth: credentials, headers: { host, ...headers },
             signal: AbortSignal.timeout(45000)
         }, res => {

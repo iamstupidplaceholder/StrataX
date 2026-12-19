@@ -6,11 +6,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 export PATH="$HOME/.local/opt/stratax/bin:$PATH"
 cd "$here/../app/host"
 export STRATAX_CONFIG=${STRATAX_CONFIG:-$HOME/.config/stratax}
+if [[ -z ${STRATAX_PORT:-} && -f "$STRATAX_CONFIG/port" ]]; then
+    STRATAX_PORT=$(<"$STRATAX_CONFIG/port")
+fi
 export STRATAX_PORT=${STRATAX_PORT:-8791}
 export STRATA_PORT=${STRATA_PORT:-18791}
 host=$(<"$STRATAX_CONFIG/host")
 [[ $host =~ ^[a-zA-Z0-9]([A-Za-z0-9.-]*[a-zA-Z0-9])?$ ]]
-[[ $STRATAX_PORT =~ ^[0-9]+$ && $STRATA_PORT =~ ^[0-9]+$ && $STRATA_PORT != "$STRATAX_PORT" ]]
+[[ $STRATAX_PORT =~ ^[1-9][0-9]{0,4}$ && $STRATAX_PORT -le 65535 && $STRATA_PORT =~ ^[0-9]+$ && $STRATA_PORT != "$STRATAX_PORT" ]]
 [[ -s dist/index.html ]] || { echo "Build app/host first." >&2; exit 1; }
 [[ -x ${STRATA_CONTROL_DIR:?Set STRATA_CONTROL_DIR to the installed Control bundle}/python/bin/python3 ]]
 [[ -f $STRATA_CONTROL_DIR/strata.py && -d $STRATA_CONTROL_DIR/strata_control ]]
