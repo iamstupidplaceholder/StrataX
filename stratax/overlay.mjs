@@ -134,3 +134,29 @@ async function routeInference(req, res, path, method, via) {
       if (res.destroyed) return;
       return nativeGateway({req,res,path,body,control:native,`],
 ]);
+
+// Filter only the selectors. Management, presets and job labels need the full catalog.
+copyFileSync(new URL('./ModelFilter.tsx', import.meta.url), join(root, 'src/components/ModelFilter.tsx'));
+edit('src/components/NativeModels.tsx', [
+    ["import { FamilySwitch }", "import { useModelFilter } from './ModelFilter';\nimport { FamilySwitch }"],
+    ['const downloaded = native?.installed?.models ?? [], allSizes =', 'const allSizes ='],
+    ['    const readyIds = useMemo(() => new Set(downloaded.filter(m => m.ready).map(m => m.model)), [downloaded]);', ''],
+    ['const families = nativeCatalogModels(native?.catalog?.families ?? [], native?.installed?.models);',
+     `const families = nativeCatalogModels(native?.catalog?.families ?? [], native?.installed?.models);
+    const downloaded = native?.installed?.models ?? [];
+    const readyIds = useMemo(() => new Set(downloaded.filter(m => m.ready).map(m => m.model)), [downloaded]);
+    const filter = useModelFilter(families, readyIds);`],
+    ['openedFor.current = wanted.id;', 'openedFor.current = wanted.id; filter.reveal(wanted.id);'],
+    ['const selectedFamily = families.find(', 'const selectedFamily = filter.visible.find('],
+    ['?? families[0], selectedSize =', '?? filter.visible[0], selectedSize ='],
+    ['const isHy4Selected =', `useEffect(() => {
+        if (filter.active && family && selectedFamily && selectedSize && selectedSize.id !== size) {
+            setFamily(selectedFamily.family);
+            setSize(selectedSize.id);
+        }
+    }, [filter.active, family, size, selectedFamily?.family, selectedSize?.id]);
+    const isHy4Selected =`],
+    ['{tr("Model")}</span></div><FamilySwitch families={families}', '{tr("Model")}</span>{filter.toggle}</div><FamilySwitch families={filter.visible}'],
+    ["setSize(f.sizes.find(s => s.model === v.model && (s.sourceFamily === v.family || f.family === v.family))?.id ?? '');",
+     "const version = f.sizes.find(s => s.model === v.model && (s.sourceFamily === v.family || f.family === v.family)); filter.reveal(version?.id); setSize(version?.id ?? '');"],
+]);

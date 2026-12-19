@@ -6,6 +6,8 @@ This is single-user access to a private machine. The panel can manage files and 
 
 ## Context and remote clients
 
+Models shows installed families and versions first. Turn off **Installed only** beside Model to browse the full catalog. The browser remembers the switch. With no ready local files the complete catalog stays visible.
+
 In Models, open Conversation context → Custom. Enter a token count or a multiple of 1024 such as `80K` (81920), or move the slider in 1K steps. Apply changes the selection. Load starts the model with the selected context. For a prepared custom GGUF with a dense file, expert pack and one generated `--max-context` argument, a context-only change can use the existing files directly. The profile is saved once the model is ready. Other formats and changes that require setup still use the standard preparation checks.
 
 To connect an agent, open Settings → General → Local network → Serving, or go straight to `#/serving`. Set an API key, then choose Share on local network, enter a free TCP port (default 8792) and start sharing. Configure the client with the key and a base URL such as `http://inference.lan:8792/v1`. Only use this HTTP listener on a trusted network. Sharing binds all IPv4 interfaces. Stop sharing to change ports. An existing installation with sharing already enabled keeps the original default (the private host port plus one) until a port is chosen. The service remembers the port after a successful bind and resumes sharing at startup if left enabled. The panel and the private model listeners have separate ports.
