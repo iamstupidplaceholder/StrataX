@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# The stock Node host stays on loopback. OpenRC supervises the pair.
+set -euo pipefail
+umask 077
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.local/opt/stratax/bin:$PATH"
+cd "$here/../app/host"
+export STRATAX_CONFIG=${STRATAX_CONFIG:-$HOME/.config/stratax}
+export STRATAX_PORT=${STRATAX_PORT:-8791}
+export STRATA_PORT=${STRATA_PORT:-18791}
+host=$(<"$STRATAX_CONFIG/host")
+[[ $host =~ ^[a-zA-Z0-9]([A-Za-z0-9.-]*[a-zA-Z0-9])?$ ]]
+[[ $STRATAX_PORT =~ ^[0-9]+$ && $STRATA_PORT =~ ^[0-9]+$ && $STRATA_PORT != "$STRATAX_PORT" ]]
+[[ -s dist/index.html ]] || { echo "Build app/host first." >&2; exit 1; }
+[[ -x ${STRATA_CONTROL_DIR:?Set STRATA_CONTROL_DIR to the installed Control bundle}/python/bin/python3 ]]
+[[ -f $STRATA_CONTROL_DIR/strata.py && -d $STRATA_CONTROL_DIR/strata_control ]]
+export STRATA_HOME=${STRATA_HOME:-$HOME/.local/state/stratax}
+export XDG_STATE_HOME="$STRATA_HOME/state"
+export STRATA_COMPONENTS_DIR=${STRATA_COMPONENTS_DIR:-$STRATA_HOME/components}
+export STRATA_INSTALL_DIR=${STRATA_INSTALL_DIR:-$STRATA_HOME/install}
+export STRATA_WORKSPACE=${STRATA_WORKSPACE:-$STRATA_HOME/workspace}
+export STRATA_MODELS_DIR=${STRATA_MODELS_DIR:?Choose a models folder}
+export STRATA_DATA_DIR=${STRATA_DATA_DIR:-$STRATA_MODELS_DIR}
+mkdir -p "$STRATA_HOME" "$STRATA_COMPONENTS_DIR" "$STRATA_INSTALL_DIR" "$STRATA_WORKSPACE" "$STRATA_MODELS_DIR"
+export STRATA_ALLOWED_HOSTS="$host" STRATA_BIND=127.0.0.1 STRATA_PACKAGED=1 STRATA_REAL_ENGINE=1
+STRATA_APP_VERSION=$(node -p 'require("./package.json").version')
+export STRATA_APP_VERSION
+password=$STRATAX_CONFIG/password
+[[ -s $password && $(head -n1 "$password" | wc -c) -ge 17 ]]
+hash=$(caddy hash-password --algorithm bcrypt --bcrypt-cost 10 < "$password")
+[[ $hash == '$2'* ]]
+pids=()
+stop() {
+    trap - EXIT INT TERM
+    for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+    wait || true
+}
+trap stop EXIT
+trap 'exit 0' INT TERM
+unset STRATA_API_KEY STRATA_SHUTDOWN_TOKEN STRATA_INTERNAL_SECRET
+node server/index.mjs --dist dist &
+pids+=("$!")
+STRATAX_HASH="$hash" STRATAX_HOST="$host" caddy run --config "$here/Caddyfile" --adapter caddyfile &
+pids+=("$!")
+wait -n

@@ -1,0 +1,21 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+https://{$STRATAX_HOST}:{$STRATAX_PORT} {
+	tls {$STRATAX_CONFIG}/cert.pem {$STRATAX_CONFIG}/key.pem
+	@outside not remote_ip private_ranges
+	respond @outside 403
+	basic_auth bcrypt {
+		strata {$STRATAX_HASH}
+	}
+	header {
+		Cache-Control "private, no-store"
+		X-Frame-Options DENY
+	}
+	reverse_proxy 127.0.0.1:{$STRATA_PORT} {
+		header_up -Authorization
+	}
+}

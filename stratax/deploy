@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Update an existing OpenRC installation. Refuse to interrupt a model owned by the app.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest=${1:?Usage: stratax/deploy user@host}
+[[ $dest != -* && $(git branch --show-current) == stratax && -z $(git status --porcelain) ]] || {
+    echo "Use a clean stratax checkout and an SSH destination." >&2
+    exit 1
+}
+archive=$(mktemp)
+trap 'rm -f "$archive"' EXIT
+./stratax/bundle > "$archive"
+version="$(git rev-parse --short HEAD)-$(date -u +%Y%m%d%H%M%S)"
+ssh "$dest" "set -eu; umask 077; cd ~/.local/opt/stratax; mkdir releases/$version; tar -xmzf - -C releases/$version" < "$archive"
+ssh "$dest" bash -s -- "$version" <<'REMOTE'
+set -euo pipefail
+cd "$HOME/.local/opt/stratax"
+export PATH="$PWD/bin:$PATH"
+old=$(readlink current)
+new=releases/$1
+cmp /etc/init.d/stratax "$new/stratax/openrc" || {
+    echo 'Review the updated init script before switching releases.' >&2
+    exit 1
+}
+node --input-type=module <<'JS'
+const r = await fetch('http://127.0.0.1:18791/api/native', {signal: AbortSignal.timeout(30000)});
+if (!r.ok) throw Error('Cannot check the running host');
+const state = await r.json();
+if (!Array.isArray(state.instances) || state.instances.length || state.jobs?.some(j => j.state === 'running'))
+    throw Error('Unload the model and finish jobs before deploying');
+JS
+switch_release() {
+    ln -s "$1" ".next-$$" && mv -Tf ".next-$$" current && sudo -n rc-service stratax restart
+}
+verify() {
+    for attempt in {1..12}; do
+        if curl -fsS --max-time 2 http://127.0.0.1:18791/api/health >/dev/null 2>&1; then
+            sleep 1
+            node current/stratax/check.mjs
+            return $?
+        fi
+        sleep 2
+    done
+    return 1
+}
+if switch_release "$new" && verify; then
+    echo "Running $new (previous release: $old)"
+else
+    echo "Release check failed. Restoring $old." >&2
+    switch_release "$old"
+    exit 1
+fi
+REMOTE

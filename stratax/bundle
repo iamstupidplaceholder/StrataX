@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Produce a small Linux server bundle. Install Control and Node separately.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+(cd app/host && npm ci --no-fund --no-audit && npm run build) >&2
+tar -czf - app/host/{package.json,dist,server} stratax/{Caddyfile,configure,serve,openrc,check.mjs}

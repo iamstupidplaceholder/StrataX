@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Create private credentials once. Never replace an existing password or certificate.
+set -euo pipefail
+umask 077
+host=${1:?Usage: stratax/configure server.example.lan}
+[[ $host =~ ^[a-zA-Z0-9]([A-Za-z0-9.-]*[a-zA-Z0-9])?$ ]] || exit 2
+dir=${STRATAX_CONFIG:-$HOME/.config/stratax}
+mkdir -p "$dir"
+cd "$dir"
+if [[ -f host && $(<host) != "$host" ]]; then
+    echo "Choose a new STRATAX_CONFIG directory for a different host." >&2
+    exit 1
+fi
+printf '%s\n' "$host" > host
+if [[ ! -e password ]]; then
+    openssl rand -hex 24 > password
+fi
+if [[ ! -e cert.pem && ! -e key.pem ]]; then
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+        -days 365 -subj "/CN=$host" -addext "subjectAltName=DNS:$host" \
+        -keyout key.pem -out cert.pem
+fi
+openssl x509 -in cert.pem -noout -fingerprint -sha256
+printf 'User: strata\nPassword file: %s/password\n' "$dir"

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Keep the original history intact and refuse to mix fork edits into upstream files.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $(git branch --show-current) == stratax ]] || { echo 'Switch to the stratax branch.' >&2; exit 1; }
+[[ -z $(git status --porcelain) ]] || { echo 'Commit or stash local changes first.' >&2; exit 1; }
+git remote get-url upstream >/dev/null 2>&1 || git remote add upstream https://github.com/Niko1221/Strata.git
+git fetch --no-tags upstream main
+target=$(git rev-parse FETCH_HEAD)
+base=$(git merge-base HEAD "$target")
+if ! git diff --quiet "$base" HEAD -- . ':(exclude)stratax/**'; then
+    echo 'Found changes outside stratax/. Review these before merging.' >&2
+    git diff --name-only "$base" HEAD -- . ':(exclude)stratax/**' >&2
+    exit 1
+fi
+if [[ -n $(git ls-tree "$target" -- stratax) ]]; then
+    echo 'Upstream now ships a stratax path. Review the overlap.' >&2
+    exit 1
+fi
+if [[ $base == "$target" ]]; then
+    echo 'Already up to date.'
+    exit 0
+fi
+git log --oneline "$base..$target" --max-count=12
+# Until this check passes the working branch and the deployed release stay unchanged.
+scratch=$(mktemp -d)
+trap 'git worktree remove --force "$scratch/tree" && rmdir "$scratch"' EXIT
+git worktree add --detach "$scratch/tree" "$target"
+(cd "$scratch/tree" && python3 tools/check)
+git merge --no-edit -m "Merge upstream/main into stratax" "$target"

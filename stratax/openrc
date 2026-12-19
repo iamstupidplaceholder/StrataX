@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+description="StrataX web application"
+: "${stratax_user:?Set stratax_user in /etc/conf.d/stratax}"
+: "${stratax_home:?Set stratax_home in /etc/conf.d/stratax}"
+: "${STRATA_CONTROL_DIR:?Set STRATA_CONTROL_DIR in /etc/conf.d/stratax}"
+: "${STRATA_MODELS_DIR:?Set STRATA_MODELS_DIR in /etc/conf.d/stratax}"
+directory="$stratax_home/.local/opt/stratax"
+command="$directory/current/stratax/serve"
+command_user="$stratax_user"
+export HOME="$stratax_home"
+export STRATA_CONTROL_DIR STRATA_MODELS_DIR
+supervisor=supervise-daemon
+respawn_delay=5
+respawn_max=4
+respawn_period=120
+retry="TERM/75/KILL/10"
+depend() {
+    need localmount
+    use net
+}
+
+# Optional cap for testing the UI alongside an independently running engine.
+start_pre() {
+    if [ -n "${stratax_memory_max:-}" ]; then
+        echo "$stratax_memory_max" > "/sys/fs/cgroup/openrc.$RC_SVCNAME/memory.max" || return 1
+    fi
+}
