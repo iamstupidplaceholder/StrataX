@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Optional q4_lite kernels. Build a separate binary and leave the installed component alone.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+output=${1:?Usage: stratax/pascal/build OUTPUT | --check}
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp -R "$root/engine" "$work/"
+(
+    cd "$work"
+    git apply --no-index --check "$here/sm61.patch"
+    git apply --no-index "$here/sm61.patch"
+)
+if [[ "$output" == --check ]]; then
+    echo "Pascal patch applied cleanly to the temporary copy"
+    exit 0
+fi
+if [[ -e "$output" || -L "$output" ]]; then
+    echo "Output already exists: $output" >&2
+    exit 1
+fi
+cmake -S "$work/engine" -B "$work/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=61 \
+    -DSTRATA_ENABLE_CUDA=ON -DSTRATA_EXPERIMENTAL_SM60=ON \
+    -DSTRATA_GEOMETRY=q4_lite -DSTRATA_PORTABLE=ON \
+    -DSTRATA_BUILD_TESTS=OFF -DCMAKE_SKIP_RPATH=ON
+cmake --build "$work/build" --target strata -j "${JOBS:-3}"
+patchelf --remove-rpath "$work/build/strata"
+install -m 755 "$work/build/strata" "$output"
